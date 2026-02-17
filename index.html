@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Scanner App</title>
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <style>
+        body { font-family: sans-serif; background-color: #f4f4f4; padding: 15px; text-align: center; }
+        .container { background: white; padding: 15px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        input { width: 90%; padding: 10px; margin: 10px 0; font-size: 16px; border: 1px solid #ddd; border-radius: 4px; }
+        button { background-color: #007bff; color: white; border: none; padding: 15px; margin: 5px 0; border-radius: 5px; font-size: 18px; width: 100%; cursor: pointer; }
+        button#stop-btn { background-color: #dc3545; display: none; }
+        button.export-btn { background-color: #28a745; margin-top: 20px; }
+        #reader { width: 100%; min-height: 300px; background: #eee; margin-top: 10px; position: relative; }
+        #log { margin-top: 20px; text-align: left; max-height: 200px; overflow-y: auto; font-size: 12px; border: 1px solid #ccc; padding: 5px; }
+        .error-msg { color: red; font-weight: bold; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h3>PAPAPANAGIOTOU LIFTS</h3>
+    
+    <label>USER NAME:</label>
+    <input type="text" id="username" value="	SERV 4">
+
+    <div id="error-display" class="error-msg"></div>
+
+    <button id="start-btn" onclick="startScanning()">CAMERA ON</button>
+    <button id="stop-btn" onclick="stopScanning()">CAMERA OFF</button>
+
+    <div id="reader"></div>
+
+    <button class="export-btn" onclick="exportToTxt()">EXPORT DATA</button>
+
+    <h4>SCANNED(LAST 50)</h4>
+    <div id="log"></div>
+</div>
+
+<script>
+    let html5QrcodeScanner;
+    let scanHistory = JSON.parse(localStorage.getItem('scanHistory')) || [];
+    updateLogDisplay();
+
+    function startScanning() {
+        const errorDiv = document.getElementById('error-display');
+        errorDiv.innerText = ""; // Καθαρισμός λαθών
+
+        // Έλεγχος αν τρέχει σε ασφαλές περιβάλλον
+        if (location.protocol === 'file:') {
+            alert("ΠΡΟΣΟΧΗ: Το Android δεν ανοίγει την κάμερα από τοπικό αρχείο.");
+            errorDiv.innerText = "Σφάλμα: Η εφαρμογή πρέπει να τρέχει σε https://";
+            // Συνεχίζουμε μήπως και δουλέψει σε κάποια παλιά έκδοση
+        }
+
+        document.getElementById('start-btn').style.display = 'none';
+        document.getElementById('stop-btn').style.display = 'inline-block';
+
+        html5QrcodeScanner = new Html5Qrcode("reader");
+
+        const config = { 
+            fps: 10, 
+            qrbox: { width: 250, height: 250 },
+            aspectRatio: 1.0
+        };
+
+        // Προσπάθεια εκκίνησης με την πίσω κάμερα
+        html5QrcodeScanner.start(
+            { facingMode: "environment" }, 
+            config, 
+            onScanSuccess, 
+            onScanFailure
+        ).catch(err => {
+            console.error(err);
+            document.getElementById('start-btn').style.display = 'inline-block';
+            document.getElementById('stop-btn').style.display = 'none';
+            alert("Η κάμερα δεν άνοιξε. Βεβαιώσου ότι έδωσες δικαίωμα πρόσβασης και ότι τρέχεις το αρχείο μέσω HTTPS συνδέσμου.");
+            errorDiv.innerText = "Σφάλμα Κάμερας: " + err;
+        });
+    }
+
+    function stopScanning() {
+        if (html5QrcodeScanner) {
+            html5QrcodeScanner.stop().then(() => {
+                html5QrcodeScanner.clear();
+                document.getElementById('start-btn').style.display = 'inline-block';
+                document.getElementById('stop-btn').style.display = 'none';
+            }).catch(err => console.log(err));
+        }
+    }
+
+    function onScanSuccess(decodedText, decodedResult) {
+        // Παύση για να μην σκανάρει 100 φορές το δευτερόλεπτο
+        html5QrcodeScanner.pause();
+
+        // ΚΡΑΤΑΜΕ ΜΟΝΟ ΤΟΥΣ 4 ΠΡΩΤΟΥΣ ΧΑΡΑΚΤΗΡΕΣ (π.χ. το "005")
+        const shortID = decodedText.substring(0, 4).trim();
+        
+        const now = new Date();
+        // Μορφοποίηση ημερομηνίας/ώρας ακριβώς όπως το ζήτησες
+        const dateStr = ("0" + now.getDate()).slice(-2) + "/" + ("0" + (now.getMonth() + 1)).slice(-2) + "/" + now.getFullYear();
+        const timeStr = ("0" + now.getHours()).slice(-2) + ":" + ("0" + now.getMinutes()).slice(-2);
+        
+        const username = document.getElementById('username').value;
+        const entry = {
+            houseName: 	username,
+            floor: "          	1               	",
+            cardId: shortID, // Εδώ αποθηκεύεται το κομμένο ID
+            cardHolder: "            	PAPAPANAGIOTOU  	", // Σταθερό βάσει του δείγματος
+            unlockTime: `${dateStr} ${timeStr}`,
+            issuer: "	super           	",
+            cardType: "KAPTA POLYKATOIK"
+        };
+
+        scanHistory.unshift(entry);
+        if (scanHistory.length > 50) scanHistory = scanHistory.slice(0, 50);
+        localStorage.setItem('scanHistory', JSON.stringify(scanHistory));
+        updateLogDisplay();
+
+        alert("Επιτυχία! ID: " + decodedText);
+        
+        // Συνέχεια σκαναρίσματος μετά από 2 δευτερόλεπτα
+        setTimeout(() => html5QrcodeScanner.resume(), 2000);
+    }
+
+    function onScanFailure(error) {
+        // Δεν κάνουμε τίποτα εδώ για να μην γεμίζει η κονσόλα, είναι φυσιολογικό να αποτυγχάνει όταν δεν βλέπει QR
+    }
+
+    function updateLogDisplay() {
+        const logDiv = document.getElementById('log');
+        if(scanHistory.length === 0) {
+            logDiv.innerHTML = "Δεν υπάρχουν καταχωρήσεις.";
+            return;
+        }
+        logDiv.innerHTML = scanHistory.map(item => 
+            `<div style="border-bottom:1px solid #ddd; padding:5px;">
+                <b>${item.unlockTime}</b> <br> ID: ${item.cardId}
+             </div>`
+        ).join('');
+    }
+
+    function exportToTxt() {
+        if (scanHistory.length === 0) { alert("Η λίστα είναι κενή!"); return; }
+        
+        // Ακριβής στοίχιση με Tabs (\t)
+        let content = "HouseName\tCodeofFloor\tCardID\tCardHolder\tUnLockTime\tIssuer\tCardType\r\n";
+        scanHistory.forEach(item => {
+            content += `${item.houseName}\t${item.floor}\t${item.cardId}\t${item.cardHolder}\t${item.unlockTime}\t${item.issuer}\t${item.cardType}\r\n`;
+        });
+
+        const blob = new Blob([content], { type: "text/plain" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "Events.txt";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+</script>
+
+</body>
+</html>
